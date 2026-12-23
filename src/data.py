@@ -32,7 +32,7 @@ class PackedProteinDataset(Dataset):
         self.context_len = context_len 
 
     def __len__(self):
-        return (len(self.data) - 1) // self.context_len
+        return max(0, (len(self.data) - 1) // self.context_len)
     
     def __getitem__(self, idx):
         start = idx * self.context_len
