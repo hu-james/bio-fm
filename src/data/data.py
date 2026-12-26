@@ -1,8 +1,7 @@
 import torch
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
-from src.tokenizer import ProteinTokenizer
-
+from src.data.tokenizer import ProteinTokenizer
 
 def parse_fasta(path: str): 
     chunks = []
@@ -38,11 +37,4 @@ class PackedProteinDataset(Dataset):
         start = idx * self.context_len
         x = torch.from_numpy(self.data[start: start+self.context_len].astype(np.int64))
         y = torch.from_numpy(self.data[start +1 : start + self.context_len + 1].astype(np.int64))
-        return x, y 
-
-
-
-     
-
-                    
-
+        return x, y
