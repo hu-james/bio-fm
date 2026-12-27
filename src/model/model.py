@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn 
 import torch.nn.functional as F
+import math
 
 class RMSNorm(nn.Module):
     def __init__(self, dim: int, eps: float = 1e-6):
@@ -33,7 +34,8 @@ class CausalSelfAttention(nn.Module):
         super().__init__()
         self.dim = dim
         self.n_heads = n_heads
-        
+        assert dim % n_heads == 0
+        self.d_head = dim // n_heads
 
         self.W_q = nn.Linear(dim, dim, bias=False)
         self.W_k = nn.Linear(dim, dim, bias=False)
@@ -48,15 +50,28 @@ class CausalSelfAttention(nn.Module):
         B, T, D = x.shape
         Q, K, V = self.W_q(x), self.W_k(x), self.W_v(x)
 
-        d_head = self.dim // self.n_heads
-
         # D = n_heads * d_head 
-        Q = Q.view(B, T, self.n_heads, d_head).transpose(1,2)
-        K = K.view(B, T, self.n_heads, d_head).transpose(1,2)
-        V = V.view(B, T, self.n_heads, d_head).transpose(1,2)
+        Q = Q.view(B, T, self.n_heads, self.d_head).transpose(1,2)
+        K = K.view(B, T, self.n_heads, self.d_head).transpose(1,2)
+        V = V.view(B, T, self.n_heads, self.d_head).transpose(1,2)
         # TODO: apply RoPE to Q, K       
+        attn_scores = (Q @ K.mT) / math.sqrt(self.d_head)
+        causal_mask = torch.triu(torch.ones(T, T, device=x.device, dtype=torch.bool), diagonal=1)
+        attn_weights = F.softmax(attn_scores.masked_fill(causal_mask, -torch.inf), dim=-1)
+        # attn shape: (B n_head, T, D_head)
+        attn = attn_weights @ V
+        #final attention: (B, T, D)
+        attn_merged = attn.transpose(1,2).contiguous().view(B, T, D)
+        # return (B, T, D)
+        return self.W_o(attn_merged)
+
+
         
-        attn_scores = Q @ K.mT
+         
+
+        
+
+
 
 
 
