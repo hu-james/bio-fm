@@ -3,6 +3,41 @@ import torch.nn as nn
 import torch.nn.functional as F
 import math
 
+def precompute_rope(d_head: int, max_seq_len: int, base: float = 10000.0):
+    assert d_head % 2 == 0 
+
+    # frequency schedule by dimension position
+    idx = torch.arange(0, d_head, 2, dtype=torch.float32) 
+    theta = 1.0 / (base ** (idx / d_head)) 
+
+    # frequencies given theta and position n with shape (max_seq_len, d_head // 2)
+    frequencies= torch.outer(torch.arange(max_seq_len, dtype=torch.float32), theta)
+
+    # sin/cos vectors are shape (max_seq_len, d_head)
+    cos = torch.repeat_interleave(torch.cos(frequencies), 2, dim=-1)
+    sin = torch.repeat_interleave(torch.sin(frequencies), 2, dim=-1)
+
+    return cos, sin
+
+def apply_rope(X, cos, sin):
+    
+    T = X.shape[-2]
+    assert T <= cos.shape[0]
+
+    # get interleaved hidden embeddings [-x1, x0, -x3, x2, ... x_(d-1)]
+    hidden_odd = -X[..., 1::2]
+    hidden_even = X[..., 0::2]
+    interleaved = torch.stack((hidden_odd, hidden_even), dim=-1).flatten(start_dim=-2)
+
+    # Q or K tensor rotated with RoPE 
+    X_rotated = X * cos[:T] + interleaved * sin[:T]
+
+    return X_rotated
+
+
+
+
+
 class RMSNorm(nn.Module):
     def __init__(self, dim: int, eps: float = 1e-6):
         super().__init__()
@@ -42,7 +77,9 @@ class CausalSelfAttention(nn.Module):
         self.W_v = nn.Linear(dim, dim, bias=False)
         self.W_o = nn.Linear(dim, dim, bias=False)
 
-    def forward(self, x):
+
+
+    def forward(self, x, cos, sin):
         # Q, K, V are (B, T, D)
         # ex. Q has form [Wq1(x) , ... Wqh(x)] where each Wx is shape (B, T, d_head)
         B, T, D = x.shape
@@ -54,37 +91,9 @@ class CausalSelfAttention(nn.Module):
         K = K.view(B, T, self.n_heads, self.d_head).transpose(1,2)
         V = V.view(B, T, self.n_heads, self.d_head).transpose(1,2)
 
-        # frequency schedule by dimension position
-        b = 10000
-        idx = torch.arange(0, self.d_head, 2, dtype=torch.float32) 
-        theta = 1.0 / (b ** (idx / self.d_head)) 
-
-        # frequencies given theta and position n with shape (T, d_head // 2)
-        frequencies= torch.outer(torch.arange(T, dtype=torch.float32), theta)
-
-        # sin/cos vectors are shape (T, d_head)
-        cos = torch.repeat_interleave(torch.cos(frequencies), 2, dim=-1)
-        sin = torch.repeat_interleave(torch.sin(frequencies), 2, dim=-1)
-
-        # get interleaved hidden embeddings [-x1, x0, -x3, x2, ... x_(d-1)]
-        hidden_odd_Q, hidden_odd_K = -Q[..., 1::2], -K[..., 1::2]
-        hidden_even_Q, hidden_even_K = Q[..., 0::2], K[..., 0::2]
-        interleaved_Q = torch.stack((hidden_odd_Q, hidden_even_Q), dim=-1).flatten(start_dim=-2)
-        interleaved_K = torch.stack((hidden_odd_K, hidden_even_K), dim=-1).flatten(start_dim=-2)
-
-        # Q, K tensors rotated with RoPE 
-        Q_rotated = Q * cos + interleaved_Q * sin
-        K_rotated = K * cos + interleaved_K * sin
-
-
-
-
-
- 
-
-        
-        
-        
+        # Apply RoPE to Q, K embeddings
+        Q_rotated, K_rotated = apply_rope(Q, cos, sin), apply_rope(K, cos, sin)
+                
         attn_scores = (Q_rotated @ K_rotated.mT) / math.sqrt(self.d_head)
         causal_mask = torch.triu(torch.ones(T, T, device=x.device, dtype=torch.bool), diagonal=1)
         attn_weights = F.softmax(attn_scores.masked_fill(causal_mask, -torch.inf), dim=-1)
