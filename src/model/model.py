@@ -142,7 +142,43 @@ class TransformerLM(nn.Module):
         self.final_RMSNorm = RMSNorm(self.dim)
         self.unembedding = nn.Linear(dim, vocab_size, bias=False)
 
-    def forward():
+        #apply weight intializations
+        self.apply(self._init_weights)
+        #residual depth scaling for W_o of attention block and w_down of SwiGLU
+        residual_std = 0.02 / math.sqrt(2 * self.n_layers)
+        for block in self.blocks: 
+            nn.init.normal_(block.AttentionBlock.W_o.weight,
+                            mean = 0.0, std=residual_std)
+            nn.init.normal_(block.SwiGLU.w_down.weight,
+                            mean=0.0, std=residual_std)
+
+    def _init_weights(self, module):
+        if isinstance(module, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+        
+    def forward(self, x):
+        # convert token ID sequences to d-dimensional embeddings
+        # (B, T) -> (B, T, D)
+        h = self.vocab_embeddings(x)
+
+        # pass through sequential transformer blocks
+        # (B, T, D) -> (B, T, D)
+        for block in self.blocks:
+            h = block(h, self.cos, self.sin)
+
+        #final normalization
+        # (B, T, D) -> (B, T, D)
+        h = self.final_RMSNorm(h)
+
+        # pass through linear block to get logits for vocab
+        # h (B,T,D) -> unembedding (B, T, vocab_size)
+        out = self.unembedding(h)
+
+        return out 
+
+
+
+
 
 
 
