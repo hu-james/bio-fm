@@ -34,10 +34,6 @@ def apply_rope(X, cos, sin):
 
     return X_rotated
 
-
-
-
-
 class RMSNorm(nn.Module):
     def __init__(self, dim: int, eps: float = 1e-6):
         super().__init__()
@@ -103,6 +99,26 @@ class CausalSelfAttention(nn.Module):
         attn_merged = attn.transpose(1,2).contiguous().view(B, T, D)
         # return (B, T, D)
         return self.W_o(attn_merged)
+
+class TransformerBlock(nn.Module):
+    def __init__(self, dim: int, hidden_dim_ffn: int, n_heads: int): 
+        super().__init__()
+        self.dim = dim
+        self.n_heads = n_heads
+        self.hidden_dim_ffn = hidden_dim_ffn
+
+        self.RMSNorm_1 = RMSNorm(self.dim)
+        self.RMSNorm_2 = RMSNorm(self.dim)
+
+        self.AttentionBlock = CausalSelfAttention(self.dim, self.n_heads)
+        self.SwiGLU = SwiGLU(self.dim, self.hidden_dim_ffn)
+
+    def forward(self, x, cos, sin):
+        h = x + self.AttentionBlock(self.RMSNorm_1(x), cos, sin)
+        out = h + self.SwiGLU(self.RMSNorm_2(h))
+        return out
+        
+
 
 
         
