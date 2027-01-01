@@ -89,12 +89,18 @@ class CausalSelfAttention(nn.Module):
 
         # Apply RoPE to Q, K embeddings
         Q_rotated, K_rotated = apply_rope(Q, cos, sin), apply_rope(K, cos, sin)
-                
+        attn = F.scaled_dot_product_attention(Q_rotated, K_rotated, V, is_causal=True)
+
+        '''
+        FROM SCRATCH ATTENTION LOGIC - replaced w/ faster F.scaled_dot_product_attention 
+
         attn_scores = (Q_rotated @ K_rotated.mT) / math.sqrt(self.d_head)
         causal_mask = torch.triu(torch.ones(T, T, device=x.device, dtype=torch.bool), diagonal=1)
         attn_weights = F.softmax(attn_scores.masked_fill(causal_mask, -torch.inf), dim=-1)
         # attn shape: (B n_head, T, D_head)
         attn = attn_weights @ V
+        '''
+
         #final attention: (B, T, D)
         attn_merged = attn.transpose(1,2).contiguous().view(B, T, D)
         # return (B, T, D)
