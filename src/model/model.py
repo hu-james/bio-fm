@@ -117,7 +117,34 @@ class TransformerBlock(nn.Module):
         h = x + self.AttentionBlock(self.RMSNorm_1(x), cos, sin)
         out = h + self.SwiGLU(self.RMSNorm_2(h))
         return out
-        
+
+class TransformerLM(nn.Module):
+    def __init__(self, vocab_size: int, dim: int, hidden_dim_ffn: int, n_heads: int,  
+                 max_seq_len: int, n_layers: int, rope_base: float = 10000.0):
+
+        super().__init__()
+        self.vocab_size = vocab_size
+        self.dim = dim
+        self.hidden_dim_ffn = hidden_dim_ffn
+        self.n_heads = n_heads
+        self.max_seq_len = max_seq_len
+        self.n_layers = n_layers
+        self.rope_base = rope_base
+
+        # precompute RoPE sin, cos values and register into buffer
+        assert dim % n_heads == 0 
+        cos, sin = precompute_rope(dim // n_heads, max_seq_len, rope_base)
+        self.register_buffer("cos", cos, persistent=False)
+        self.register_buffer("sin", sin, persistent=False)
+
+        self.vocab_embeddings = nn.Embedding(vocab_size, dim)
+        self.blocks = nn.ModuleList([TransformerBlock(dim, hidden_dim_ffn, n_heads) for i in range(n_layers)])
+        self.final_RMSNorm = RMSNorm(self.dim)
+        self.unembedding = nn.Linear(dim, vocab_size, bias=False)
+
+    def forward():
+
+
 
 
 
